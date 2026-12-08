@@ -7,6 +7,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+using UnityEngine.XR;
 using ImBlindedByTheLights.LightAdapters;
 using Object = UnityEngine.Object;
 
@@ -561,55 +564,59 @@ namespace ImBlindedByTheLights.HarmonyPatches {
 	// The directional light globals (Used by e.g. the clouds on BTS) are only updated for the first camera each frame, but they differ per camera for us
 	[HarmonyPatch(typeof(LightManager), "OnCameraPreRender")]
 	static class RefreshDirectionalLightsForEachCamera {
-		static void Prefix(ref int ___lastRefreshFrameNum) {
+		static void Prefix(Camera currentCamera, ref int ___lastRefreshFrameNum) {
+			// This runs on the same event as us, the lights need to be switched before they are read here
+			CameraLightSwitcher.BeginCameraRendering(default, currentCamera);
+
 			if(LightSwitch.isSwitchingLights)
 				___lastRefreshFrameNum = -1;
 		}
 	}
 
-	// (Ab)using this (Which is on all normal cameras) to add our own behaviour
-	[HarmonyPatch(typeof(BloomPrePass), "Awake")]
-	static class InterceptCameraRenders {
-		static void Postfix(BloomPrePass __instance) {
-			var cam = __instance.GetComponent<Camera>();
+	// The game renders using URP, which does not call OnPreCull / OnPostRender on components
+	static class CameraLightSwitcher {
+		// The camera which the lights are currently static for. Other cameras can be rendered while it is rendering
+		static Camera switchedFor;
 
-			if(cam == null || __instance.gameObject.GetComponent<LightSwitchHandler>() != null)
-				return;
-
-			__instance.gameObject.AddComponent<LightSwitchHandler>();
-		}
-	}
-
-
-	class LightSwitchHandler : MonoBehaviour {
-		Camera cam;
-
-		void Awake() {
-			cam = GetComponent<Camera>();
+		public static void Register() {
+			RenderPipelineManager.beginCameraRendering += BeginCameraRendering;
+			RenderPipelineManager.endCameraRendering += EndCameraRendering;
 		}
 
-		int culls = 0;
-
-		void LateUpdate() => culls = 0;
-
-		void OnPreCull() {
-			if(culls++ != 0)
-				return;
-
-			//System.Console.WriteLine("OnPreCull {0} {1} {2}", cam.transform?.parent?.name, cam.stereoTargetEye, cam.stereoActiveEye);
-
-			var isRenderingVR = cam.stereoActiveEye != Camera.MonoOrStereoscopicEye.Mono;
-
-			if((isRenderingVR && Config.Instance.staticInHeadset) || (!isRenderingVR && Config.Instance.staticOnDesktop))
-				LightSwitch.DisableLights();
+		public static void Unregister() {
+			RenderPipelineManager.beginCameraRendering -= BeginCameraRendering;
+			RenderPipelineManager.endCameraRendering -= EndCameraRendering;
 		}
 
-		void OnPostRender() {
-			if(culls-- != 1)
+		// Same conditions as URP uses to decide whether a camera renders to the headset, see XRLayout.AddCamera.
+		// The games desktop cameras only turn off allowXRRendering, so Camera.stereoTargetEye does not tell them apart
+		static bool IsRenderingToHeadset(Camera cam) {
+			if(!XRSettings.isDeviceActive || cam.targetTexture != null)
+				return false;
+
+			if(cam.cameraType != CameraType.Game && cam.cameraType != CameraType.VR)
+				return false;
+
+			return !cam.TryGetComponent<UniversalAdditionalCameraData>(out var data) || data.allowXRRendering;
+		}
+
+		public static void BeginCameraRendering(ScriptableRenderContext context, Camera cam) {
+			// BloomPrePass is on all of the cameras which render the environment
+			if(switchedFor != null || !LightSwitch.isSwitchingLights || !cam.TryGetComponent<BloomPrePass>(out _))
 				return;
 
-			//System.Console.WriteLine("OnPostRender {0} {1} {2}", cam.transform?.parent?.name, cam.stereoTargetEye, cam.stereoActiveEye);
+			if(!(IsRenderingToHeadset(cam) ? Config.Instance.staticInHeadset : Config.Instance.staticOnDesktop))
+				return;
 
+			switchedFor = cam;
+			LightSwitch.DisableLights();
+		}
+
+		static void EndCameraRendering(ScriptableRenderContext context, Camera cam) {
+			if(cam != switchedFor)
+				return;
+
+			switchedFor = null;
 			LightSwitch.EnableLights();
 		}
 	}
