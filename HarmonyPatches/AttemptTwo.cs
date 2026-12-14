@@ -262,6 +262,9 @@ namespace ImBlindedByTheLights.HarmonyPatches {
 				yield break;
 
 			yield return null;
+			// The level can be quit while this is spread over several frames, everything gathered so far is then destroyed
+			if(bcu == null)
+				yield break;
 
 			// Both sides are static, thus the game takes care of it
 			if(BasegameStaticLights.enabled) {
@@ -272,8 +275,12 @@ namespace ImBlindedByTheLights.HarmonyPatches {
 			BeatmapEventData[] staticLightshowEvents = null;
 
 			for(var i = 0; i < STATIC_LIGHTSHOW_LOAD_ATTEMPTS && staticLightshowEvents == null; i++) {
-				if(i != 0)
+				if(i != 0) {
 					yield return null;
+					// The level can be quit while this is spread over several frames, everything gathered so far is then destroyed
+					if(bcu == null)
+						yield break;
+				}
 
 				staticLightshowEvents = TryGetStaticLightshowEvents(i == STATIC_LIGHTSHOW_LOAD_ATTEMPTS - 1);
 			}
@@ -378,6 +385,19 @@ namespace ImBlindedByTheLights.HarmonyPatches {
 
 			// We need to wait one more frame for these to be in the positions they should be
 			yield return null;
+			// The level can be quit while this is spread over several frames, everything gathered so far is then destroyed
+			if(bcu == null)
+				yield break;
+
+			// Some of the gathered transforms can be destroyed by now (Destroy() only takes effect at the end of the frame,
+			// so they still passed the null filter above). Drop them, keeping the original value arrays aligned.
+			_fixedPositionThings = _fixedPositionThings.Where(x => x != null).ToArray();
+			if(_fixedLocalThings.Any(x => x == null)) {
+				var alive = Enumerable.Range(0, _fixedLocalThings.Length).Where(i => _fixedLocalThings[i] != null).ToArray();
+				originalLocalRotations = alive.Select(i => originalLocalRotations[i]).ToArray();
+				originalLocalPositions = alive.Select(i => originalLocalPositions[i]).ToArray();
+				_fixedLocalThings = alive.Select(i => _fixedLocalThings[i]).ToArray();
+			}
 
 			if(!Config.Instance.keepRingSpinsInStatic) {
 				staticRotationBackup = new Quaternion[_fixedPositionThings.Length];
@@ -501,11 +521,15 @@ namespace ImBlindedByTheLights.HarmonyPatches {
 
 			if(fixedPositionThings != null) {
 				for(var i = 0; i < fixedPositionThings.Length; i++) {
+					if(fixedPositionThings[i] == null)
+						continue;
 					fixedPositionThings[i].rotation = staticRotationBackup[i];
 					fixedPositionThings[i].position = staticPositionBackup[i];
 				}
 
 				for(var i = 0; i < fixedLocalThings.Length; i++) {
+					if(fixedLocalThings[i] == null)
+						continue;
 					fixedLocalThings[i].localRotation = staticLocalRotationBackup[i];
 					fixedLocalThings[i].localPosition = staticLocalPositionBackup[i];
 				}
@@ -541,6 +565,8 @@ namespace ImBlindedByTheLights.HarmonyPatches {
 
 			if(fixedPositionThings != null) {
 				for(var i = 0; i < fixedPositionThings.Length; i++) {
+					if(fixedPositionThings[i] == null)
+						continue;
 					staticRotationBackup[i] = fixedPositionThings[i].rotation;
 					staticPositionBackup[i] = fixedPositionThings[i].position;
 
@@ -549,6 +575,8 @@ namespace ImBlindedByTheLights.HarmonyPatches {
 				}
 
 				for(var i = 0; i < fixedLocalThings.Length; i++) {
+					if(fixedLocalThings[i] == null)
+						continue;
 					staticLocalRotationBackup[i] = fixedLocalThings[i].localRotation;
 					staticLocalPositionBackup[i] = fixedLocalThings[i].localPosition;
 
