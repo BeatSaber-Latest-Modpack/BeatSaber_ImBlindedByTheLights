@@ -38,7 +38,7 @@ namespace ImBlindedByTheLights.HarmonyPatches {
 							if(Config.Instance.disableBackLasers) return null;
 							break;
 						case BasicBeatmapEventType.Event1:
-							if(Config.Instance.disableBackLasers) return null;
+							if(Config.Instance.disableRingLights) return null;
 							break;
 						case BasicBeatmapEventType.Event2:
 						case BasicBeatmapEventType.Event3:
