@@ -182,6 +182,25 @@ namespace ImBlindedByTheLights.HarmonyPatches {
 			return cars.SelectMany(x => x.GetComponentsInChildren<Rigidbody>(true)).Select(x => x.transform);
 		}
 
+		// Same as the rotation / translation groups, but for environments using the newer composite light controllers
+		static IEnumerable<Transform> GetCompositeLightTransforms() {
+			foreach(var x in Object.FindObjectsOfType<CompositeLightController>(true)) {
+				if(x._rotationHandlersBySet != null) {
+					foreach(var handler in x._rotationHandlersBySet.SelectMany(h => h.Values)) {
+						foreach(var t in handler._transformMask)
+							yield return t.Item1;
+					}
+				}
+
+				if(x._translationHandlersBySet != null) {
+					foreach(var handler in x._translationHandlersBySet.SelectMany(h => h.Values)) {
+						foreach(var t in handler._transformMask)
+							yield return t.Item1;
+					}
+				}
+			}
+		}
+
 		static IEnumerable<ILightAdapter> GetFireAdapters() {
 			foreach(var x in Object.FindObjectsOfType<FireEffect>(true)) {
 				yield return UnifiedDynamicRenderers.Create(x.gameObject, x._flipBookPropertyBlockController.renderers);
@@ -262,6 +281,7 @@ namespace ImBlindedByTheLights.HarmonyPatches {
 			// Includes inactive things as they can be swapped in for the static side, see SwitchEffects
 			var _fixedLocalThings = Object.FindObjectsOfType<LightRotationGroup>(true).SelectMany(x => x.xTransforms.Concat(x.yTransforms).Concat(x.zTransforms))
 				.Concat(Object.FindObjectsOfType<LightTranslationGroup>(true).SelectMany(x => x.xTransforms.Concat(x.yTransforms).Concat(x.zTransforms)))
+				.Concat(GetCompositeLightTransforms())
 				// These arent neccesarily direct children of the effect, e.g. Pillar/RotationBase on BTS
 				.Concat(Object.FindObjectsOfType<LightPairRotationEventEffect>(true).SelectMany(x => new[] { x._transformL, x._transformR }))
 				.Concat(Object.FindObjectsOfType<LightPairSinMoveEventEffect>(true).SelectMany(x => new[] { x._transformL, x._transformR }))
@@ -271,6 +291,7 @@ namespace ImBlindedByTheLights.HarmonyPatches {
 				.Concat(Object.FindObjectsOfType<SmoothStepPositionEventEffect>(true).Select(x => x.transform))
 				.Concat(Object.FindObjectsOfType<SmoothStepPositionGroupEventEffect>(true).SelectMany(x => x._elements))
 				.Concat(Object.FindObjectsOfType<MoveInDirectionEffect>(true).Select(x => x._transform))
+				.Concat(Object.FindObjectsOfType<PhysicsPositionsMovementEventEffect>(true).Select(x => x._transform))
 				// Doesnt depend on the map at all, e.g. the clouds on Lizzo
 				.Concat(Object.FindObjectsOfType<FloatingTransformEffect>(true).SelectMany(x => new[] { x.transform, x._rotationTransform }))
 				.Concat(GetCarParts())
