@@ -4,6 +4,22 @@ using System;
 using System.Collections.Generic;
 
 namespace ImBlindedByTheLights.HarmonyPatches {
+	// The game keeps the last map for when its played again, the events need to be filtered again if the settings changed
+	[HarmonyPatch(typeof(BeatmapDataLoader), nameof(BeatmapDataLoader.CreateOrGetTransformedBeatmapDataAsync))]
+	static class ReloadMapWhenFilterChanged {
+		static (bool, bool, bool, bool, bool, bool)? last = null;
+
+		static void Prefix(BeatmapDataLoader __instance) {
+			var c = Config.Instance;
+			var now = (c.enablePlugin, c.disableBackLasers, c.disableCenterLights, c.disableRingLights, c.disableRotatingLasers, c.staticWhenNoLights);
+
+			if(last != null && last != now)
+				__instance.ClearLastUsedBeatmapCache();
+
+			last = now;
+		}
+	}
+
 	[HarmonyPatch(typeof(BeatmapDataTransformHelper), nameof(BeatmapDataTransformHelper.CreateTransformedBeatmapData))]
 	static class FilterBeatmapLightEvents {
 		public static bool endedUpWithAnyLights { get; private set; } = false;
