@@ -73,6 +73,11 @@ namespace ImBlindedByTheLights.HarmonyPatches {
 		// Same as above, for the videos brightness
 		static SongTimeSyncedVideoPlayer[] videoPlayers;
 
+		// Lasers which get cut off where they hit the environment, see UpdateLightCollisions
+		static TubeBloomPrePassLightCollisionEffectUpdater[] collisionEffectUpdaters;
+		static TubeBloomPrePassLightReflectionEffect[] reflectionEffects;
+		static TubeBloomPrePassLight[] collisionLights;
+
 		// Stuff that isnt driven by a light ID so we cant give it the correct color, this gets hidden / put into its static state
 		public static ILightAdapter[] yeetedLights;
 
@@ -99,6 +104,9 @@ namespace ImBlindedByTheLights.HarmonyPatches {
 			colorBackup = null;
 			bloomLights = null;
 			videoPlayers = null;
+			collisionEffectUpdaters = null;
+			reflectionEffects = null;
+			collisionLights = null;
 			yeetedLights = null;
 			fixedPositionThings = null;
 			fixedLocalThings = null;
@@ -403,6 +411,13 @@ namespace ImBlindedByTheLights.HarmonyPatches {
 			// Includes inactive ones as they can end up being swapped in for the static side
 			bloomLights = Object.FindObjectsOfType<BloomPrePassLight>(true);
 			videoPlayers = Object.FindObjectsOfType<SongTimeSyncedVideoPlayer>(true);
+
+			collisionEffectUpdaters = Object.FindObjectsOfType<TubeBloomPrePassLightCollisionEffectUpdater>(true);
+			reflectionEffects = Object.FindObjectsOfType<TubeBloomPrePassLightReflectionEffect>(true);
+			collisionLights = Object.FindObjectsOfType<TubeBloomPrePassLightCollisionEffect>(true).Select(x => x._tubeBloomPrePassLight)
+				.Concat(reflectionEffects.SelectMany(x => (x._tubeBloomPrePassLightBounces ?? Array.Empty<TubeBloomPrePassLightReflectionEffect.TubeBloomPrePassLightWithHitPoint>())
+					.Prepend(x._mainTubeBloomPrePassLight)).Where(x => x != null).Select(x => x.light))
+				.Where(x => x != null).Distinct().ToArray();
 			colorBackup = managers.Select(x => new Color[LightWithIdManager.kMaxLightId + 1]).ToArray();
 			staticColors = _staticColors;
 			lightManagers = managers;
@@ -430,6 +445,39 @@ namespace ImBlindedByTheLights.HarmonyPatches {
 			}
 		}
 
+		/*
+		 * The lasers that stop at / reflect off of the environment raycast once per frame using the dynamic state,
+		 * so they need to be re-evaluated after everything was put into the other state. Running the games own
+		 * logic for this means the hit points etc. also end up where they should be
+		 */
+		static void UpdateLightCollisions() {
+			if(collisionEffectUpdaters.Length == 0 && reflectionEffects.Length == 0)
+				return;
+
+			// The colliders dont pick up their transform being changed by us otherwise
+			Physics.SyncTransforms();
+
+			for(var i = 0; i < collisionEffectUpdaters.Length; i++) {
+				if(!collisionEffectUpdaters[i].isActiveAndEnabled)
+					continue;
+
+				// Schedules the raycasts, LateUpdate waits for them and applies the result
+				collisionEffectUpdaters[i].Update();
+				collisionEffectUpdaters[i].LateUpdate();
+			}
+
+			for(var i = 0; i < reflectionEffects.Length; i++) {
+				if(reflectionEffects[i].isActiveAndEnabled)
+					reflectionEffects[i].LateUpdate();
+			}
+
+			// Changing the collision length only marks them as dirty
+			for(var i = 0; i < collisionLights.Length; i++) {
+				if(collisionLights[i].isActiveAndEnabled)
+					collisionLights[i].Refresh();
+			}
+		}
+
 		public static void EnableLights() {
 			if(lightsEnabled || lightManagers == null || !Config.Instance.enablePlugin)
 				return;
@@ -451,18 +499,19 @@ namespace ImBlindedByTheLights.HarmonyPatches {
 
 			StaticSpectrograms.Restore();
 
-			if(fixedPositionThings == null)
-				return;
+			if(fixedPositionThings != null) {
+				for(var i = 0; i < fixedPositionThings.Length; i++) {
+					fixedPositionThings[i].rotation = staticRotationBackup[i];
+					fixedPositionThings[i].position = staticPositionBackup[i];
+				}
 
-			for(var i = 0; i < fixedPositionThings.Length; i++) {
-				fixedPositionThings[i].rotation = staticRotationBackup[i];
-				fixedPositionThings[i].position = staticPositionBackup[i];
+				for(var i = 0; i < fixedLocalThings.Length; i++) {
+					fixedLocalThings[i].localRotation = staticLocalRotationBackup[i];
+					fixedLocalThings[i].localPosition = staticLocalPositionBackup[i];
+				}
 			}
 
-			for(var i = 0; i < fixedLocalThings.Length; i++) {
-				fixedLocalThings[i].localRotation = staticLocalRotationBackup[i];
-				fixedLocalThings[i].localPosition = staticLocalPositionBackup[i];
-			}
+			UpdateLightCollisions();
 		}
 
 		public static void DisableLights() {
@@ -490,24 +539,25 @@ namespace ImBlindedByTheLights.HarmonyPatches {
 
 			RefreshBloomLights();
 
-			if(fixedPositionThings == null)
-				return;
+			if(fixedPositionThings != null) {
+				for(var i = 0; i < fixedPositionThings.Length; i++) {
+					staticRotationBackup[i] = fixedPositionThings[i].rotation;
+					staticPositionBackup[i] = fixedPositionThings[i].position;
 
-			for(var i = 0; i < fixedPositionThings.Length; i++) {
-				staticRotationBackup[i] = fixedPositionThings[i].rotation;
-				staticPositionBackup[i] = fixedPositionThings[i].position;
+					fixedPositionThings[i].rotation = staticRotations[i];
+					fixedPositionThings[i].position = staticPositions[i];
+				}
 
-				fixedPositionThings[i].rotation = staticRotations[i];
-				fixedPositionThings[i].position = staticPositions[i];
+				for(var i = 0; i < fixedLocalThings.Length; i++) {
+					staticLocalRotationBackup[i] = fixedLocalThings[i].localRotation;
+					staticLocalPositionBackup[i] = fixedLocalThings[i].localPosition;
+
+					fixedLocalThings[i].localRotation = staticLocalRotations[i];
+					fixedLocalThings[i].localPosition = staticLocalPositions[i];
+				}
 			}
 
-			for(var i = 0; i < fixedLocalThings.Length; i++) {
-				staticLocalRotationBackup[i] = fixedLocalThings[i].localRotation;
-				staticLocalPositionBackup[i] = fixedLocalThings[i].localPosition;
-
-				fixedLocalThings[i].localRotation = staticLocalRotations[i];
-				fixedLocalThings[i].localPosition = staticLocalPositions[i];
-			}
+			UpdateLightCollisions();
 		}
 	}
 
