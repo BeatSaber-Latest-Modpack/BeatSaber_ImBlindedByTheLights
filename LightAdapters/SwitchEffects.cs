@@ -18,6 +18,10 @@ namespace ImBlindedByTheLights.LightAdapters {
 		readonly TextureIntSwitchEventEffect[] textureSwitches;
 		readonly Texture[] originalTextures;
 
+		readonly BackgroundTextureGradientSwitchEventEffect[] gradientSwitches;
+		readonly Behaviour[] gradients;
+		readonly bool[] originalGradientsEnabled;
+
 		public SwitchEffects() {
 			intSwitches = Object.FindObjectsOfType<GameObjectIntSwitchEventEffect>(true).Where(x => x._valueToListMap != null).ToArray();
 			originalIntSwitchValues = intSwitches.Select(x => x._previousActiveIdx).ToArray();
@@ -30,6 +34,10 @@ namespace ImBlindedByTheLights.LightAdapters {
 
 			textureSwitches = Object.FindObjectsOfType<TextureIntSwitchEventEffect>(true).Where(x => x._valueToTextureMap != null).ToArray();
 			originalTextures = textureSwitches.Select(x => x._materialPropertyBlockController.materialPropertyBlock.GetTexture(x._texturePropertyId)).ToArray();
+
+			gradientSwitches = Object.FindObjectsOfType<BackgroundTextureGradientSwitchEventEffect>(true);
+			gradients = gradientSwitches.SelectMany(x => new Behaviour[] { x._defaultTextureGradient, x._boostTextureGradient }).Where(x => x != null).Distinct().ToArray();
+			originalGradientsEnabled = gradients.Select(x => x.enabled).ToArray();
 		}
 
 		public void ResetToDefault() {
@@ -44,6 +52,9 @@ namespace ImBlindedByTheLights.LightAdapters {
 
 			foreach(var x in textureSwitches)
 				x.SetTextureByIndex(x._defaultIndex);
+
+			foreach(var x in gradientSwitches)
+				x.HandleBeatmapEvent(new ColorBoostBeatmapEventData(0f, false));
 		}
 
 		public IEnumerable<ILightAdapter> CreateAdapters() {
@@ -52,6 +63,7 @@ namespace ImBlindedByTheLights.LightAdapters {
 
 			yield return new UnifiedStaticGameObjects(objects);
 			yield return new UnifiedStaticRenderers(renderers);
+			yield return new UnifiedStaticBehaviours(gradients);
 
 			foreach(var x in textureSwitches)
 				yield return new UnifiedMaterialTexture(x._materialPropertyBlockController, x._texturePropertyId);
@@ -66,6 +78,9 @@ namespace ImBlindedByTheLights.LightAdapters {
 
 			for(var i = 0; i < renderers.Length; i++)
 				renderers[i].enabled = originalRenderersEnabled[i];
+
+			for(var i = 0; i < gradients.Length; i++)
+				gradients[i].enabled = originalGradientsEnabled[i];
 
 			for(var i = 0; i < textureSwitches.Length; i++) {
 				if(originalTextures[i] == null)

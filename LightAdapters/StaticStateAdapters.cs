@@ -77,6 +77,31 @@ namespace ImBlindedByTheLights.LightAdapters {
 		}
 	}
 
+	class UnifiedStaticBehaviours : StaticStateAdapter {
+		readonly Behaviour[] behaviours;
+		readonly bool[] staticEnabled;
+		readonly bool[] backupEnabled;
+
+		// What is enabled at the time of creating this is what is considered to be the static state
+		public UnifiedStaticBehaviours(IEnumerable<Behaviour> behaviours) {
+			this.behaviours = behaviours.Where(x => x != null).Distinct().ToArray();
+			staticEnabled = this.behaviours.Select(x => x.enabled).ToArray();
+			backupEnabled = new bool[this.behaviours.Length];
+		}
+
+		public override void SetStatic() {
+			for(var i = 0; i < behaviours.Length; i++) {
+				backupEnabled[i] = behaviours[i].enabled;
+				behaviours[i].enabled = staticEnabled[i];
+			}
+		}
+
+		public override void Restore() {
+			for(var i = 0; i < behaviours.Length; i++)
+				behaviours[i].enabled = backupEnabled[i];
+		}
+	}
+
 	class UnifiedDynamicBehaviours : StaticStateAdapter {
 		readonly Behaviour[] behaviours;
 		readonly bool[] backupEnabled;
@@ -229,6 +254,9 @@ namespace ImBlindedByTheLights.LightAdapters {
 				case Parametric3SliceSpriteWidthEndFloatFxEffectTarget width:
 					if(width._parametric3SliceSpriteController != null && width._parametric3SliceSpriteController.isActiveAndEnabled)
 						width._parametric3SliceSpriteController.Refresh();
+					break;
+				case FloatTextureProcessor3DMaterialSwitchEffectTarget materialSwitch:
+					materialSwitch.SetMaterialsIfNeeded();
 					break;
 				case SpectrogramMultiplierFloatFxEffectTarget spectrogram:
 					if(spectrogram._spectrogram != null && spectrogram._spectrogram.isActiveAndEnabled)
