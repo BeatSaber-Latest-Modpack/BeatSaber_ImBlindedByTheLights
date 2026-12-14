@@ -38,6 +38,7 @@ namespace ImBlindedByTheLights {
 			harmony.PatchAll(Assembly.GetExecutingAssembly());
 
 			SceneManager.activeSceneChanged += SceneManager_activeSceneChanged;
+			CameraLightSwitcher.Register();
 
 			MainMenuAwaiter.MainMenuInitializing += delegate {
 				BeatSaberMarkupLanguage.GameplaySetup.GameplaySetup.Instance.AddTab("BlindedByTheLights", "ImBlindedByTheLights.UI.GamePlaySetupTab.bsml", new MAN());
@@ -54,6 +55,7 @@ namespace ImBlindedByTheLights {
 
 		[OnExit]
 		public void OnApplicationQuit() {
+			CameraLightSwitcher.Unregister();
 			harmony.UnpatchSelf();
 		}
 	}
