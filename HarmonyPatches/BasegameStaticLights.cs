@@ -14,11 +14,13 @@ namespace ImBlindedByTheLights.HarmonyPatches {
 
 		public static bool forcedByPlugin => Config.Instance.enablePlugin && Config.Instance.staticInHeadset && Config.Instance.staticOnDesktop;
 
-		static void Prefix(ref EnvironmentEffectsFilterPreset environmentEffectsFilterPreset) {
-			if(forcedByPlugin)
-				environmentEffectsFilterPreset = EnvironmentEffectsFilterPreset.NoEffects;
+		static void Prefix(BeatmapKey beatmapKey, ref PlayerSpecificSettings playerSpecificSettings) {
+			if(playerSpecificSettings == null)
+				return;
 
-			enabled = environmentEffectsFilterPreset == EnvironmentEffectsFilterPreset.NoEffects;
+			ForceBasegameStaticLightsOnLoad.Prefix(ref playerSpecificSettings);
+
+			enabled = playerSpecificSettings.GetEnvironmentEffectsFilterPreset(beatmapKey.difficulty) == EnvironmentEffectsFilterPreset.NoEffects;
 		}
 	}
 
@@ -28,11 +30,12 @@ namespace ImBlindedByTheLights.HarmonyPatches {
 	static class ForceBasegameStaticLightsOnLoad {
 		[HarmonyTargetMethods]
 		static IEnumerable<MethodBase> TargetMethods() {
+			yield return AccessTools.Method(typeof(BeatmapDataLoader), nameof(BeatmapDataLoader.CreateOrGetTransformedBeatmapDataAsync));
 			yield return AccessTools.Method(typeof(BeatmapDataLoader), nameof(BeatmapDataLoader.LoadBeatmapDataAsync));
-			yield return AccessTools.Method(typeof(BeatmapDataLoader), nameof(BeatmapDataLoader.LoadBeatmapData));
+			yield return AccessTools.Method(typeof(BeatmapDataLoader), nameof(BeatmapDataLoader.LoadBeatmapDataFromJsonAsync));
 		}
 
-		static void Prefix(ref PlayerSpecificSettings playerSpecificSettings) {
+		internal static void Prefix(ref PlayerSpecificSettings playerSpecificSettings) {
 			if(playerSpecificSettings == null || !BasegameStaticLights.forcedByPlugin)
 				return;
 

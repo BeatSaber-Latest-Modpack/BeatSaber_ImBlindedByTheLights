@@ -43,7 +43,7 @@ namespace ImBlindedByTheLights.HarmonyPatches {
 	}
 
 	// The static lightshow we need to replicate depends on the environment that ends up being used
-	[HarmonyPatch(typeof(GameplayCoreSceneSetupData), nameof(GameplayCoreSceneSetupData.TransformBeatmapData))]
+	[HarmonyPatch(typeof(GameplayCoreSceneSetupData), nameof(GameplayCoreSceneSetupData.LoadTransformedBeatmapDataAsync))]
 	static class CaptureEnvironmentInfo {
 		static void Prefix(GameplayCoreSceneSetupData __instance) => LightSwitch.environmentInfo = __instance.targetEnvironmentInfo;
 	}
@@ -118,7 +118,9 @@ namespace ImBlindedByTheLights.HarmonyPatches {
 					new BpmTimeProcessor(120f, new List<BpmChangeEventData>()),
 					BeatmapDataLoaderUtils.GetEnvironmentKeywords(environmentInfo, BeatmapLevelDataVersion.Original),
 					BeatmapDataLoaderUtils.GetEnvironmentLightGroups(environmentInfo),
-					new BeatmapLightEventConverterNoConvert()
+					new BeatmapLightEventConverterNoConvert(),
+					ignoreColorEvents: false,
+					ignoreRotationLoopCount: false
 				);
 			}
 
